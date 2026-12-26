@@ -262,6 +262,21 @@ static void airoha_xpon_qdma_reset_channel_close(struct airoha_gdm_dev *dev)
 	spin_unlock_irqrestore(&dev->xpon_txq_lock, flags);
 }
 
+static void econet_en7528_epon_qdma_setup(struct airoha_eth *eth)
+{
+	struct airoha_qdma *qdma = &eth->qdma[1];
+
+	if (qdma->regs) {
+		airoha_qdma_wr(qdma, 0x630, 0);
+		airoha_qdma_wr(qdma, 0x634, 0x000cf506);
+		airoha_qdma_set(qdma, 0x63c, BIT(7));
+	}
+
+	airoha_fe_wr(eth, REG_EN7528_GDM2_TXBUF_USAGE, 0x800020c0);
+	airoha_fe_set(eth, REG_GDM_FWD_CFG(AIROHA_GDM2_IDX),
+		      GDM_PAD_EN_MASK | GDM_OAM_FAVOR_EN_MASK);
+}
+
 static int airoha_xpon_set_mode(struct net_device *netdev,
 				enum xpon_tech mode)
 {
@@ -328,8 +343,7 @@ static int airoha_xpon_set_mode(struct net_device *netdev,
 			airoha_qdma_wr(qdma, 0x1130, 0);
 			airoha_qdma_wr(qdma, 0x1134, 0x010c);
 		} else if (airoha_is(eth, 7528)) {
-			airoha_qdma_wr(qdma, 0x630, 0);
-			airoha_qdma_wr(qdma, 0x634, 0xcf506);
+			econet_en7528_epon_qdma_setup(eth);
 		}
 	} else if (fe_mode == AIROHA_XPON_FE_IEEE_10G && qdma->regs) {
 		airoha_qdma_wr(qdma, 0x1130, 0);
@@ -408,6 +422,8 @@ static int airoha_xpon_set_datapath(struct net_device *netdev,
 	}
 
 	/* set_mode() has already cleared the old mode's channels. */
+	if (fe_mode == AIROHA_XPON_FE_IEEE_1G && airoha_is(eth, 7528))
+		econet_en7528_epon_qdma_setup(eth);
 	airoha_fe_rmw(eth, REG_GDM_TXCHN_EN(AIROHA_GDM2_IDX), tx, tx);
 	airoha_fe_rmw(eth, REG_GDM_RXCHN_EN(AIROHA_GDM2_IDX), rx, rx);
 	airoha_fe_rmw(eth, REG_CDM_HWF_CHN_EN(2), hwf, hwf);

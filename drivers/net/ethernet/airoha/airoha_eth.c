@@ -5377,7 +5377,7 @@ static int airoha_fe_init(struct airoha_eth *eth)
 		airoha_fe_wr(eth, REG_EN7528_FE_MISC_CFG, 0x2);
 		airoha_fe_rmw(eth, REG_CDM_FWD_CFG(2),
 			      EN7528_CDM_OAM_QSEL_MASK,
-			      FIELD_PREP(EN7528_CDM_OAM_QSEL_MASK, 15));
+			      FIELD_PREP(EN7528_CDM_OAM_QSEL_MASK, 1));
 		airoha_fe_wr(eth, REG_EN7528_GDM2_TX_CHN_BUF,
 			     EN7528_GDM2_TX_CHN_BUF_ENQ |
 			     EN7528_GDM2_TX_CHN_BUF_DEQ);
