@@ -33,6 +33,7 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/sysfs.h>
+#include <linux/uaccess.h>
 #include <linux/unaligned.h>
 
 #include "airoha_lddla.h"
@@ -965,6 +966,136 @@ static const struct file_operations airoha_lddla_tx_rearm_fops = {
 	.llseek = noop_llseek,
 };
 
+#ifdef CONFIG_BOB_AIROHA_LDDLA_DEBUGFS_REGS
+#define AIROHA_LDDLA_REGS_MAX	0x2fc
+
+static int airoha_lddla_regs_show(struct seq_file *s, void *unused)
+{
+	struct airoha_lddla *lddla = s->private;
+	u32 addr, val;
+	int ret;
+
+	ret = lddla_lock_ms(lddla, 500);
+	if (ret)
+		return ret;
+
+	for (addr = 0; addr <= AIROHA_LDDLA_REGS_MAX; addr += 4) {
+		ret = lddla_rd32(lddla, addr, &val);
+		if (ret) {
+			seq_printf(s, "0x%03x: <err %d>\n", addr, ret);
+			break;
+		}
+		seq_printf(s, "0x%03x: 0x%08x\n", addr, val);
+	}
+
+	mutex_unlock(&lddla->lock);
+	return 0;
+}
+
+static int airoha_lddla_regs_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, airoha_lddla_regs_show, inode->i_private);
+}
+
+static ssize_t airoha_lddla_regs_write(struct file *file,
+				       const char __user *buf, size_t count,
+				       loff_t *ppos)
+{
+	struct seq_file *s = file->private_data;
+	struct airoha_lddla *lddla = s->private;
+	char kbuf[64], *p, *tok1, *tok2, *tok3;
+	bool byte_write = false;
+	u32 off, val;
+	u8 b[4];
+	int ret;
+
+	if (!count || count >= sizeof(kbuf))
+		return -EINVAL;
+	if (copy_from_user(kbuf, buf, count))
+		return -EFAULT;
+	kbuf[count] = '\0';
+
+	p = strim(kbuf);
+	tok1 = strsep(&p, " \t");
+	if (!tok1 || !*tok1 || !p)
+		return -EINVAL;
+	p = skip_spaces(p);
+	tok2 = strsep(&p, " \t");
+	if (!tok2 || !*tok2)
+		return -EINVAL;
+
+	if (!strcmp(tok1, "w8")) {
+		if (!p)
+			return -EINVAL;
+		p = skip_spaces(p);
+		tok3 = strsep(&p, " \t");
+		if (!tok3 || !*tok3)
+			return -EINVAL;
+		byte_write = true;
+		ret = kstrtou32(tok2, 0, &off);
+		if (ret)
+			return ret;
+		ret = kstrtou32(tok3, 0, &val);
+		if (ret)
+			return ret;
+	} else if (!strcmp(tok1, "w")) {
+		if (!p)
+			return -EINVAL;
+		p = skip_spaces(p);
+		tok3 = strsep(&p, " \t");
+		if (!tok3 || !*tok3)
+			return -EINVAL;
+		ret = kstrtou32(tok2, 0, &off);
+		if (ret)
+			return ret;
+		ret = kstrtou32(tok3, 0, &val);
+		if (ret)
+			return ret;
+	} else {
+		ret = kstrtou32(tok1, 0, &off);
+		if (ret)
+			return ret;
+		ret = kstrtou32(tok2, 0, &val);
+		if (ret)
+			return ret;
+	}
+
+	if (p && *skip_spaces(p))
+		return -EINVAL;
+
+	if (byte_write) {
+		if (off > AIROHA_LDDLA_REGS_MAX + 3 || val > 0xff)
+			return -EINVAL;
+	} else {
+		if (off > AIROHA_LDDLA_REGS_MAX || (off & 3))
+			return -EINVAL;
+	}
+
+	ret = lddla_lock_ms(lddla, 500);
+	if (ret)
+		return ret;
+
+	if (byte_write) {
+		ret = lddla_wr8(lddla, (u16)off, (u8)val);
+	} else {
+		put_unaligned_le32(val, b);
+		ret = lddla_wr(lddla, (u16)off, b, 4);
+	}
+
+	mutex_unlock(&lddla->lock);
+	return ret ? ret : count;
+}
+
+static const struct file_operations airoha_lddla_regs_fops = {
+	.owner = THIS_MODULE,
+	.open = airoha_lddla_regs_open,
+	.read = seq_read,
+	.write = airoha_lddla_regs_write,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+#endif /* CONFIG_BOB_AIROHA_LDDLA_DEBUGFS_REGS */
+
 /**
  * lddla_debugfs_init() - create the per-device debugfs directory.
  * @lddla: device
@@ -980,6 +1111,10 @@ void lddla_debugfs_init(struct airoha_lddla *lddla)
 			    &airoha_lddla_diag_fops);
 	debugfs_create_file("flash", 0444, lddla->debugfs, lddla,
 			    &airoha_lddla_flash_fops);
+#ifdef CONFIG_BOB_AIROHA_LDDLA_DEBUGFS_REGS
+	debugfs_create_file("regs", 0600, lddla->debugfs, lddla,
+			    &airoha_lddla_regs_fops);
+#endif
 	if (lddla->ops->tx_rearm)
 		debugfs_create_file("tx_rearm", 0200, lddla->debugfs,
 				    lddla, &airoha_lddla_tx_rearm_fops);

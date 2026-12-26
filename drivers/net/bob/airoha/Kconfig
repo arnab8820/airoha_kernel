@@ -22,4 +22,12 @@ config BOB_AIROHA_EN7572
 	bool "Airoha EN7572 / EN7573 / AN8901 BoB"
 	default y
 
+config BOB_AIROHA_LDDLA_DEBUGFS_REGS
+	bool "Expose EN757x read/write register dump in debugfs"
+	default n
+	help
+	  Expose /sys/kernel/debug/<dev>/regs (0600) to dump 32-bit LE
+	  registers 0x000..0x2fc and perform bounded register writes.
+	  Leave disabled for normal production images.
+
 endif
