@@ -366,8 +366,13 @@ static int en7571_op_tx_timing_calibrate(struct airoha_lddla *lddla)
 {
 	struct en7571_priv *priv =
 		container_of(lddla, struct en7571_priv, lddla);
+	int ret;
 
-	return en7571_tgen_calibrate(priv);
+	ret = en7571_tgen_calibrate(priv);
+	if (!ret)
+		en7571_link_reg(priv, true);
+
+	return ret;
 }
 
 #define EN7571_MAX_ROGUE_REARMS		3
@@ -391,6 +396,10 @@ static int en7571_op_tx_enable(struct airoha_lddla *lddla, bool enable)
 	ret = en7571_link_reg(priv, true);
 	if (ret)
 		return ret;
+	ret = en7571_link_reg(priv, true);
+	if (ret)
+		return ret;
+
 	ret = en7571_dcl_start(priv);
 	if (ret) {
 		lddla->tx_fault_latched = true;
@@ -436,6 +445,10 @@ static int en7571_op_tx_rearm(struct airoha_lddla *lddla)
 		}
 	}
 
+	ret = en7571_link_reg(priv, true);
+	if (ret)
+		return ret;
+
 	ret = en7571_dcl_start(priv);
 	if (ret) {
 		lddla->tx_fault_latched = true;
@@ -476,6 +489,11 @@ static int en7571_op_set_mode(struct airoha_lddla *lddla, int pon_mode)
 	en7571_set_t0t1_delay(priv, pon_mode == EN7571_PON_GPON ?
 			      EN7571_T1_T0_DELAY_GPON : EN7571_T1_T0_DELAY_EPON);
 	en7571_tgen_recall(priv);
+	if (pon_mode == EN7571_PON_GPON) {
+		en7571_apd_init(priv);
+		en7571_apd_control(priv);
+	}
+	en7571_link_reg(priv, true);
 	dev_info(lddla->dev, "EN7571 switched mode to %s\n",
 		 pon_mode == EN7571_PON_GPON ? "GPON" : "EPON");
 	return 0;
@@ -506,7 +524,9 @@ static void en7571_op_diag(struct airoha_lddla *lddla, struct seq_file *s)
 	seq_printf(s, "version:     %d\n", EN7571_VERSION);
 	seq_printf(s, "silicon rev: %d\n", priv->ver);
 	seq_printf(s, "loop:        %s\n",
-		   priv->scl ? "single-closed" : priv->dol ? "open" : "dual-closed");
+		   priv->scl ? "single-closed" :
+		   (priv->dol || ((p0_cs3 & 0x03) == EN7571_ERC_OPEN_LOOP)) ?
+		   "open" : "dual-closed");
 	seq_printf(s, "kt:          %d\n", priv->kt);
 	seq_printf(s, "ddmi mod:    0x%04x\n", en7571_mod_ddmi(priv));
 	seq_printf(s, "ic_temp:     %d.%03d degC\n",

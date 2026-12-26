@@ -334,17 +334,16 @@ void en7571_hwkt(struct en7571_priv *priv, bool enable)
 /* --- KT coefficient tune (PWR_CTRL_2) --- */
 
 /*
- * Write the 10-bit KT factor into PWR_CTRL_2.  The byte indexing is unusual
- * (byte 2 takes the high bits computed from byte 1, byte 1 takes the low byte):
- * it is reproduced as the silicon expects.
+ * Write the 10-bit KT factor into PWR_CTRL_2 and select the KT Imod adjust mux.
  */
 void en7571_tune_kt(struct en7571_priv *priv, u16 input)
 {
 	u8 b[4] = { 0 };
 
 	lddla_rd(&priv->lddla, EN7571_PWR_CTRL_2, b, 4);
-	b[2] = (b[1] & 0xfc) | (input >> 8);
+	b[2] = (b[2] & 0xfc) | (input >> 8);
 	b[1] = input & 0xff;
+	b[0] |= EN7571_IMOD_ADJ_SEL_KT;
 	lddla_wr(&priv->lddla, EN7571_PWR_CTRL_2, b, 4);
 }
 

@@ -134,10 +134,13 @@ int en7571_link_reg(struct en7571_priv *priv, bool enable)
 {
 	if (priv->ver == 2) {
 		/*
-		 * Do not modify T1DELAY here.  GPON TGEN already programmed
-		 * the production delay and the vendor rev-2 path preserves it.
+		 * Match stock phy.ko EN7571 rev-2 behavior: freeze MPDH steps,
+		 * clear T0 delay nibble during normal link operation, and keep
+		 * burst control enabled.
 		 */
 		en7571_mpdh_stepsize(priv, !enable);
+		en7571_t1delay_setting(priv, !enable);
+		en7571_burst_ctrl(priv);
 	} else {
 		en7571_hwkt(priv, enable);
 		en7571_t1delay_setting(priv, !enable);
