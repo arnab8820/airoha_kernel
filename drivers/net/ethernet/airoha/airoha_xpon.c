@@ -41,6 +41,11 @@
 #include "airoha_eth.h"
 #include "airoha_xpon.h"
 
+static unsigned int epon_ipg;
+module_param(epon_ipg, uint, 0644);
+MODULE_PARM_DESC(epon_ipg,
+		 "Override EPON TX inter-packet gap (1..31; 0 = SoC default)");
+
 struct airoha_xpon_tod {
 	struct airoha_xpon *priv;
 	void __iomem *base;
@@ -1515,7 +1520,10 @@ static int epon_hw_prepare(struct airoha_xpon *p)
 		epon_wr(p, EPON_TRX_ADJUST_TIME2, EPON_TRX_ADJUST_TIME2_DEF);
 		epon_wr(p, EPON_TXFETCH_CFG, EPON_TXFETCH_DEFAULT);
 		epon_wr(p, EPON_LASER_ONOFF_TIME, EPON_LASER_ONOFF_DEFAULT);
-		if (p->eth->soc->version == 0x7528) {
+		if (epon_ipg && epon_ipg <= EPON_TX_CAL_CNST_IPG_MASK) {
+			cal_cnst = (cal_cnst & ~EPON_TX_CAL_CNST_IPG_MASK) |
+				   epon_ipg;
+		} else if (p->eth->soc->version == 0x7528) {
 			cal_cnst = 0x2612010c;
 		} else {
 			cal_cnst = (cal_cnst & ~EPON_TX_CAL_CNST_IPG_MASK) |

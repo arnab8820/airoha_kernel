@@ -26,6 +26,11 @@
 
 #include "en7571.h"
 
+static bool epon_open_loop;
+module_param(epon_open_loop, bool, 0644);
+MODULE_PARM_DESC(epon_open_loop,
+		 "Force open-loop TX control when switching to EPON mode (default: false)");
+
 /* ------------------------------------------------------------------ */
 /* Detection and reset						      */
 /* ------------------------------------------------------------------ */
@@ -281,7 +286,8 @@ void en7571_tick(struct en7571_priv *priv)
 		/* Open-loop / single-closed-loop: track the bias/mod LUT. */
 		if (c % EN7571_SWKT_PERIOD == EN7571_SWKT_PERIOD - 3)
 			en7571_lut_tracking(priv);
-	} else if (priv->kt != EN7571_KT_OFF) {
+	} else if (priv->kt != EN7571_KT_OFF &&
+		   !(epon_open_loop && priv->lddla.pon_mode == EN7571_PON_EPON)) {
 		/* Temperature-compensation (KT) runs every tick while up. */
 		en7571_swkt(priv);
 	}
@@ -377,6 +383,27 @@ static int en7571_op_tx_timing_calibrate(struct airoha_lddla *lddla)
 
 #define EN7571_MAX_ROGUE_REARMS		3
 
+static int en7571_start_tx_loop(struct en7571_priv *priv)
+{
+	struct airoha_lddla *lddla = &priv->lddla;
+	int ret;
+
+	if (epon_open_loop && lddla->pon_mode == EN7571_PON_EPON &&
+	    !priv->scl && !priv->dol) {
+		ret = en7571_dcl_stop(priv);
+		if (ret)
+			return ret;
+		en7571_open_loop_mode(priv, true);
+		en7571_load_tx_cal_data(priv);
+		return 0;
+	}
+
+	if (lddla->pon_mode == EN7571_PON_GPON && !priv->scl && !priv->dol)
+		en7571_open_loop_mode(priv, false);
+
+	return en7571_dcl_start(priv);
+}
+
 static int en7571_op_tx_enable(struct airoha_lddla *lddla, bool enable)
 {
 	struct en7571_priv *priv = container_of(lddla, struct en7571_priv, lddla);
@@ -400,7 +427,7 @@ static int en7571_op_tx_enable(struct airoha_lddla *lddla, bool enable)
 	if (ret)
 		return ret;
 
-	ret = en7571_dcl_start(priv);
+	ret = en7571_start_tx_loop(priv);
 	if (ret) {
 		lddla->tx_fault_latched = true;
 		return ret;
@@ -449,7 +476,7 @@ static int en7571_op_tx_rearm(struct airoha_lddla *lddla)
 	if (ret)
 		return ret;
 
-	ret = en7571_dcl_start(priv);
+	ret = en7571_start_tx_loop(priv);
 	if (ret) {
 		lddla->tx_fault_latched = true;
 		dev_warn(lddla->dev, "EN7571 TX rearm DCL failed: %d\n", ret);
@@ -494,8 +521,18 @@ static int en7571_op_set_mode(struct airoha_lddla *lddla, int pon_mode)
 		en7571_apd_control(priv);
 	}
 	en7571_link_reg(priv, true);
-	dev_info(lddla->dev, "EN7571 switched mode to %s\n",
-		 pon_mode == EN7571_PON_GPON ? "GPON" : "EPON");
+	if (lddla->tx_enabled || (epon_open_loop && pon_mode == EN7571_PON_EPON)) {
+		int ret = en7571_start_tx_loop(priv);
+
+		if (ret)
+			return ret;
+	} else if (pon_mode == EN7571_PON_GPON && !priv->scl && !priv->dol) {
+		en7571_open_loop_mode(priv, false);
+	}
+	dev_info(lddla->dev, "EN7571 switched mode to %s%s\n",
+		 pon_mode == EN7571_PON_GPON ? "GPON" : "EPON",
+		 (epon_open_loop && pon_mode == EN7571_PON_EPON) ?
+		 " (open-loop)" : "");
 	return 0;
 }
 
