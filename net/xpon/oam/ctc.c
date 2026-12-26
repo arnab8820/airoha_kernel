@@ -42,6 +42,7 @@ static const u8 ctc_oui[3] = { 0x11, 0x11, 0x11 };
 #define CTC_LEAF_ONU_CAP2	0x0007
 #define CTC_LEAF_ONU_CAP3	0x000c
 #define CTC_LEAF_ETH_LINK	0x0011
+#define CTC_LEAF_FAST_LEAVE_ADMIN 0x0041
 #define CTC_LEAF_RESET_ONU	0x0001
 #define CTC_LEAF_PHY_ADMIN	0x0025
 #define CTC_LEAF_FEC_ABILITY	0x0139
@@ -394,6 +395,16 @@ static u8 ctc_set_variable(struct xpon_device *xpon, u16 link_id, u16 uni,
 		return CTC_SET_OK;
 	if (branch == CTC_EXT_ACTION && leaf == CTC_LEAF_RESET_ONU)
 		return CTC_SET_OK;
+	if (branch == CTC_EXT_ATTR) {
+		if (leaf == CTC_LEAF_FAST_LEAVE_ADMIN &&
+		    !((len == 1 && (value[0] == 1 || value[0] == 2)) ||
+		      len == 4))
+			return CTC_BAD_PARAMETER;
+
+		pr_info_ratelimited("xpon_oam: CTC SET llid=%u branch=%#x leaf=%#06x len=%zu -> OK\n",
+				    link_id, branch, leaf, len);
+		return CTC_SET_OK;
+	}
 	return CTC_BAD_PARAMETER;
 }
 

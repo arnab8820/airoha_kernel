@@ -1397,8 +1397,14 @@ static void epon_update_sync_time(struct airoha_xpon *p)
 		sync = p->epon_sync_time;
 	sync = min_t(u32, sync, EPON_SYNC_TIME_MAX);
 	epon_wr(p, EPON_SYNC_TIME, sync);
-	if (!AIROHA_XGSPON(p->eth))
+	if (!AIROHA_XGSPON(p->eth)) {
+		u32 tmout = epon_rr(p, EPON_MPCP_TIMEOUT_INTVL) & ~GENMASK(31, 30);
+
 		epon_wr(p, EPON_TRX_ADJUST_TIME1, 0x002ffff1 + (sync << 16));
+		if (sync > 32)
+			tmout |= BIT(30);
+		epon_wr(p, EPON_MPCP_TIMEOUT_INTVL, tmout);
+	}
 	p->epon_sync_time = sync;
 }
 
@@ -1447,6 +1453,16 @@ static int epon_hw_prepare(struct airoha_xpon *p)
 	epon_wr(p, EPON_GLB_CFG, cfg | GLB_CFG_RPT_TXPRI_CTRL);
 	udelay(EPON_RESET_DELAY_US);
 
+	if (!AIROHA_XGSPON(p->eth)) {
+		/* Clear and seed default MPCP report FIFO per vendor eponMacSwReset(). */
+		epon_wr(p, EPON_RPT_LEN, 0x100);
+		for (i = 0; i < 8; i++)
+			(void)epon_rr(p, EPON_RPT_LEN);
+		epon_wr(p, EPON_RPT_LEN, 1);
+		epon_wr(p, EPON_RPT_DATA, 0x0101a000);
+		epon_wr(p, EPON_RPT_DATA, 0);
+	}
+
 	epon_wr(p, EPON_GRD_THRSHLD,
 		AIROHA_XGSPON(p->eth) ? 8 : EPON_TIMEDRIFT_THRSHLD);
 	if (AIROHA_XGSPON(p->eth)) {
@@ -1486,9 +1502,12 @@ static int epon_hw_prepare(struct airoha_xpon *p)
 		epon_wr(p, EPON_TRX_ADJUST_TIME2, EPON_TRX_ADJUST_TIME2_DEF);
 		epon_wr(p, EPON_TXFETCH_CFG, EPON_TXFETCH_DEFAULT);
 		epon_wr(p, EPON_LASER_ONOFF_TIME, EPON_LASER_ONOFF_DEFAULT);
-		if (p->eth->soc->version == 0x7528)
+		if (p->eth->soc->version == 0x7528) {
 			cal_cnst = 0x2612010c;
-		cal_cnst = (cal_cnst & ~EPON_TX_CAL_CNST_IPG_MASK) | EPON_IPG_DEFAULT;
+		} else {
+			cal_cnst = (cal_cnst & ~EPON_TX_CAL_CNST_IPG_MASK) |
+				   EPON_IPG_DEFAULT;
+		}
 		epon_wr(p, EPON_TX_CAL_CNST, cal_cnst);
 		if (p->eth->soc->version == 0x7523 ||
 		    p->eth->soc->version == 0x7552)
@@ -1499,6 +1518,8 @@ static int epon_hw_prepare(struct airoha_xpon *p)
 	cfg |= GLB_CFG_DISCV_BURST_EN;
 	if (!AIROHA_XGSPON(p->eth))
 		cfg |= GLB_CFG_LOC_CNT_SYNC_METHOD;
+	if (p->eth->soc->version == 0x7528)
+		cfg |= GLB_CFG_OAM_FAVOR_EN;
 	cfg &= ~(GLB_CFG_MPCP_FWD | GLB_CFG_FCS_ERR_FWD |
 		 GLB_CFG_TXMBI_STOP | GLB_CFG_RXMBI_STOP |
 		 GLB_CFG_TXMPI_STOP | GLB_CFG_RXMPI_STOP);
