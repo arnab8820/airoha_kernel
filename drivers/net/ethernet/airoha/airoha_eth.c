@@ -5381,6 +5381,9 @@ static int airoha_fe_init(struct airoha_eth *eth)
 		airoha_fe_wr(eth, REG_EN7528_GDM2_TX_CHN_BUF,
 			     EN7528_GDM2_TX_CHN_BUF_ENQ |
 			     EN7528_GDM2_TX_CHN_BUF_DEQ);
+		airoha_fe_set(eth, REG_FE_CPORT_CFG, FE_CPORT_PAD);
+		airoha_fe_set(eth, REG_GDM_FWD_CFG(AIROHA_GDM2_IDX),
+			      GDM_PAD_EN_MASK);
 	}
 
 	airoha_fe_pse_iq_init(eth);
@@ -6750,11 +6753,11 @@ static netdev_tx_t __airoha_dev_xmit(struct sk_buff *skb,
 						  &msg0, &msg1))
 			goto error;
 
-		/* Make sure short GPON data frames meet ETH_ZLEN.
+		/* Make sure short xPON data frames (e.g. 42B ARP) meet
+		 * ETH_ZLEN in both GPON and EPON modes.
 		 * skb_put_padto() consumes skb on failure.
 		 */
-		if (xpon && READ_ONCE(dev->xpon_mode) == XPON_TECH_GPON &&
-		    !xpon_oam && skb->len < ETH_ZLEN &&
+		if (xpon && !xpon_oam && skb->len < ETH_ZLEN &&
 		    skb_put_padto(skb, ETH_ZLEN)) {
 			skb = NULL;
 			goto error;
