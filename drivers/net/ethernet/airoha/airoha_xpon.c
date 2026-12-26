@@ -782,9 +782,22 @@ static void gpon_ploam_set_t3_preamble(struct xpon_device *xpon,
 static void gpon_ploam_set_key_switch(struct xpon_device *xpon, u32 superframe)
 {
 	struct airoha_xpon *p = xpon_device_priv(xpon);
+	u32 val;
 
 	p->gpon_key_sf = superframe & AES_KEY_SWITCH_CNT_MASK;
-	gpon_wr(p, GPON_AES_CFG, p->gpon_key_sf);
+	if (!p->gpon_key_sf) {
+		/* Match stock gponDevSetKeySwithTime: trigger SW key switch. */
+		gpon_wr(p, GPON_AES_SW_SWITCH, AES_SW_SWITCH_START);
+		if (gpon_wait_bits(p, GPON_AES_SW_SWITCH, AES_SW_SWITCH_DONE,
+				   GPON_CMD_TIMEOUT_US))
+			dev_warn(p->dev,
+				 "GPON AES SW key switch timeout: %#010x\n",
+				 gpon_rr(p, GPON_AES_SW_SWITCH));
+	} else {
+		val = gpon_rr(p, GPON_AES_CFG);
+		val = (val & ~AES_KEY_SWITCH_CNT_MASK) | p->gpon_key_sf;
+		gpon_wr(p, GPON_AES_CFG, val);
+	}
 	dev_info(p->dev, "GPON AES key switch superframe=%u (cur_sf=%u)\n",
 		 p->gpon_key_sf, gpon_read_superframe(p));
 }
